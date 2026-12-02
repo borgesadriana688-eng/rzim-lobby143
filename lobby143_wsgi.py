@@ -663,11 +663,28 @@ def _pb_ser(fs):
             out += tb + v
     return out
 
-V_BADGE = b"[b][c][FFD319]\xe2\x93\x8b"       # V dourado (circled V, FFD319)
+V_BADGE = b"[b][c][FFE81A]\xe2\x93\x8b"       # V dourado (circled V, FFD319)
 
 # MONTROY: quem recebe o V dourado. VERIFIED_UIDS="123,456" no painel do Render.
 # Sem a variavel, mantem o comportamento antigo (todos recebem).
 _CACHE_VERIF = None
+_VERIF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verified_uids.json")
+
+def _verif_disco():
+    try:
+        with open(_VERIF_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return set(int(x) for x in d.get("uids", []) if str(x).isdigit())
+    except Exception:
+        return set()
+
+def _verif_grava(lista):
+    try:
+        with open(_VERIF_FILE, "w", encoding="utf-8") as f:
+            json.dump({"uids": sorted(int(x) for x in lista)}, f)
+        return True
+    except Exception:
+        return False
 
 def _verificados():
     global _CACHE_VERIF
@@ -678,7 +695,23 @@ def _verificados():
         x = x.strip()
         if x.isdigit() and int(x) > 0:
             _CACHE_VERIF.add(int(x))
+    _CACHE_VERIF |= _verif_disco()
     return _CACHE_VERIF
+
+def _verif_muda(uid, acao):
+    """Adiciona/remove um uid da lista de verificados (memoria + arquivo)."""
+    global _CACHE_VERIF
+    uid = int(uid)
+    atual = set(_verificados())
+    if acao == "add":
+        atual.add(uid)
+    elif acao == "rem":
+        atual.discard(uid)
+    else:
+        return sorted(atual)
+    _CACHE_VERIF = atual
+    _verif_grava(atual)
+    return sorted(atual)
 
 def _assinatura_verificada(b, uid=0):
     """LoginGetProfile: escreve o V badge na assinatura social (bloco do
@@ -771,8 +804,8 @@ def resposta(rota, uid=0):
         b = pacha(b, b"http://127.0.0.1:000018002", base.encode())
     elif rota == "/GetLoginData":
         b = pacha(b, b"http://127.0.0.1:3002/", (base + "/").encode())
-    if rota == "/LoginGetProfile":
-        b = _assinatura_verificada(b, uid)   # V dourado so para a lista
+    if rota in ("/LoginGetProfile", "/SelectProfile", "/UnlockProfile", "/GetPlayerPersonalShow"):
+        b = _assinatura_verificada(b, uid)   # V dourado so para a lista de verificados
     if rota in ("/ChooseShow", "/ChooseBanner", "/ChooseEmote", "/ChooseHeadPic",
                 "/GetPlayerPersonalShow", "/ChangeClothes"):
         b = _patch_look(b)          # look equipado nas respostas que carregam a lista
@@ -2031,8 +2064,57 @@ def _proxy_handle(rota, environ, body):
                       if k.startswith("HTTP_")})
     return st, ct, resp
 
+ADM_KEY = os.environ.get("ADM_KEY") or "MONTROY2026"
+
+def _adm_verificado(environ, start_response):
+    """Painel do selo verificado: /adm/verificado?key=CHAVE&uid=ID&acao=add|rem"""
+    from urllib.parse import parse_qs
+    q = parse_qs(environ.get("QUERY_STRING") or "")
+    g = lambda k, d="": (q.get(k) or [d])[0].strip()
+    key, uid_s, acao = g("key"), g("uid"), (g("acao") or "list").lower()
+    ok = (key == ADM_KEY)
+    lista = sorted(_verificados())
+    msg = ""
+    if ok and uid_s:
+        if not uid_s.isdigit():
+            msg = "ID invalido: use so numeros."
+        else:
+            lista = _verif_muda(int(uid_s), acao)
+            msg = ("ID %s ADICIONADO ao verificado." % uid_s) if acao == "add" else (
+                  "ID %s REMOVIDO do verificado." % uid_s) if acao == "rem" else ""
+    linhas = "".join("<li>%d</li>" % u for u in lista) or "<li>(nenhum)</li>"
+    aviso = ('<div class="msg">%s</div>' % msg) if msg else ('' if ok else '<div class="msg err">Chave de admin errada.</div>')
+    html = """<!doctype html><html lang=pt><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>MONTROY - Verificado</title>
+<style>body{font-family:system-ui,Arial;background:#0d0f14;color:#eee;margin:0;padding:18px}
+h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 6px;color:#ffd54a}
+input,select,button{font-size:16px;padding:11px;border-radius:9px;border:1px solid #2b3040;background:#161a24;color:#fff;width:100%;margin:6px 0;box-sizing:border-box}
+button{background:#ffd54a;color:#12141a;font-weight:700;border:0}
+.msg{padding:10px;border-radius:9px;background:#173a1f;color:#8dffa6;margin:10px 0}
+.err{background:#3a1717;color:#ff9a9a}
+ul{padding-left:20px;line-height:1.7}small{color:#8b93a7}</style>
+<h1>MONTROY - selo verificado</h1><small>Manda o V dourado pelo ID do jogador</small>
+__AVISO__
+<form method=get><h2>Chave de admin</h2><input name=key type=password placeholder="chave" value="__KEY__">
+<h2>ID do jogador</h2><input name=uid placeholder="ex: 90643890" value="__UID__">
+<select name=acao><option value=add>Adicionar verificado</option><option value=rem>Remover</option></select>
+<button>Enviar</button></form>
+<h2>Verificados (__COUNT__)</h2><ul>__LISTA__</ul></html>"""
+    html = (html.replace("__AVISO__", aviso)
+                .replace("__KEY__", ADM_KEY if ok else "")
+                .replace("__UID__", uid_s)
+                .replace("__COUNT__", str(len(lista)))
+                .replace("__LISTA__", linhas))
+    corpo = html.encode("utf-8")
+    start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"),
+                              ("Content-Length", str(len(corpo)))])
+    return [corpo]
+
 def application(environ, start_response):
     rota = environ.get("PATH_INFO", "")
+    if rota.rstrip("/") == "/adm/verificado":
+        return _adm_verificado(environ, start_response)
     _reqbody = b""
     try:
         n = int(environ.get("CONTENT_LENGTH") or 0)
