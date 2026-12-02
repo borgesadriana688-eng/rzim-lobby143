@@ -824,6 +824,23 @@ b"</body></html>")
 # cravada no APK modificado (mesmo tamanho da original deles).
 _MANIFEST_V2 = '{"payload":"eyJvYmIiOnsic2hhMjU2IjoiNGU0ODFiZDBjYjgxY2E0OGUyZDBiNjAzNTkxYmI1OGMyNzgzYmE0Mzk3ZTJlYmVlNGNiYzMxYzU5ZGE4NWFhNyIsInNpemUiOjU4OTQxODMyNiwidXJsIjoiaHR0cHM6Ly9naXRodWIuY29tL2Jvcmdlc2FkcmlhbmE2ODgtZW5nL2dvZG90L3JlbGVhc2VzL2Rvd25sb2FkL3J6aW0tMTQzLXYxL21haW4uMjAxOTExNDk3MS5jb20uZHRzLmZyZWVmaXJldGgub2JiIiwiY2h1bmtzIjpbXX0sImxvY2FsY29uZmlnIjp7InNoYTI1NiI6ImVhNWJiNmQ2ZDQwYTE0ZDlhOTc2MDY2YjkyYjUyOGUyNWMwZDBhZTk3ZGUzZDY0NzZjZDY5NDZmYmI2Y2Y1NzIiLCJzaXplIjo1MiwidXJsIjoiaHR0cHM6Ly9yemltLm9ucmVuZGVyLmNvbS9kb3dubG9hZHMvZnJlZWZpcmUvMS43MC4wL2xvY2FsY29uZmlnLmpzb24iLCJjaHVua3MiOltdfX0=","signature":"DkeV1ipOPfCMdfkVhBdVnWl3qtkTmgz1+jMx/NCv2Te8HMHM/FMYC3NQUWDnbTaC//z9pc2uXr98Vocs2on61eE4Q3DcLrAp9yOBa2WOYSukuuVHKBPwd2LQd7ex/Uw/lWTl5tt7z+0lEih6aWmj+ILBWD4byAWq+Efan1zlhYbaxJyFzqRCYYd8Ugda6kJnMaJClOJaMvfOPYmKh+FjiKijn7LS8qPvw5hX5F2K/ha8dTG7TyGAnIIMcra6AGwSj/xLUXUtq949jiWNj0QiYn5ZrIZkzjYNRwHamIb4Rovsk/V7TI2OYxuzWwLIzczrKjVv1FZCJw3nJFai/5joihVVxfLlcPeBSkREaEX6DaVR6tK9UuISFPxQNzxG1S254ZuO4seL4Bvs2mGScD90nfkKw7B3jRO7wNSaA3tfAn+ESw2l++aeTTwNJ+HePFg27pSM4I/SsVRs/XIG5Pri4+slcW1XmxZ9fEBIpxZAAKwGltGunKlAyjPfDKqLuGFx"}'
 
+def _fp_requisicao(environ):
+    """Fingerprint do aparelho: cada dispositivo ganha a SUA conta."""
+    _ip = (environ.get("HTTP_X_FORWARDED_FOR") or environ.get("REMOTE_ADDR") or "").split(",")[0].strip()
+    _ua = environ.get("HTTP_USER_AGENT") or ""
+    _dev = (environ.get("HTTP_X_DEVICE_ID") or environ.get("HTTP_X_ANDROID_ID")
+            or environ.get("HTTP_X_DEVICE") or environ.get("HTTP_X_UUID") or "")
+    _base = _dev if _dev else (_ip + "|" + _ua)
+    return hashlib.sha256(_base.encode()).hexdigest()[:32]
+
+def _access_html(uid, token, open_id):
+    """HTML de login com o uid/token do PROPRIO aparelho (nao mais o do dono)."""
+    _h = ACCESS_HTML
+    _h = _h.replace(b"RZIMTOKEN4112e4f337adcc473da13d97", token.encode())
+    _h = _h.replace(b"local%3Abryanzim", open_id.replace(":", "%3A").encode())
+    _h = _h.replace(b"uid=10011227", ("uid=%d" % uid).encode())
+    return _h
+
 def resposta_controle(rota, environ):
     if rota.startswith("/signal/live"):
         return _rota_signal(rota)
@@ -833,13 +850,20 @@ def resposta_controle(rota, environ):
         return _MANIFEST_V2.encode(), "application/json; charset=utf-8"
     if rota == "/downloads/freefire/1.70.0/localconfig.json":
         return LOCALCONFIG.encode(), "application/json"
-    if rota.startswith("/access"):
-        return ACCESS_HTML, "text/html"
-    if rota.startswith("/api/login"):
+    if rota.startswith("/access") or rota.startswith("/api/login"):
+        try:
+            _c = _conta(_fp_requisicao(environ))
+        except Exception as _e:
+            print("[CONTAS] falha ao obter conta: %s" % _e, flush=True)
+            _c = {"uid": 10011228, "token": _token_novo()}
+        _uid = int(_c["uid"]); _tok = str(_c["token"]); _oid = "local:%d" % _uid
+        print("[CONTAS] login rota=%s uid=%d" % (rota, _uid), flush=True)
+        if rota.startswith("/access"):
+            return _access_html(_uid, _tok, _oid), "text/html"
         j = {"success": True, "data": {"app_id": "6002969496135738",
-            "access_token": "RZIMTOKEN4112e4f337adcc473da13d97",
-            "open_id": "local:bryanzim", "uid": "10011227",
-            "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%2Copenid%2Cpublic_profile&denied_scopes=&access_token=RZIMTOKEN4112e4f337adcc473da13d97&expires_in=5184000&open_id=local%3Abryanzim&uid=10011227"}}
+            "access_token": _tok, "open_id": _oid, "uid": str(_uid),
+            "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%2Copenid%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
+                            % (_tok, _oid.replace(":", "%3A"), _uid)}}
         return json.dumps(j, separators=(",", ":")).encode(), "application/json"
     return None, None
 
@@ -1303,7 +1327,8 @@ def _contas_save():
     _th.Thread(target=_estado_put, args=("contas.json", dict(_CONTAS)), daemon=True).start()
 
 def _uid_novo():
-    mx = _CONTAS_UID_INICIAL - 1
+    # 10011227 fica RESERVADO pro dono (Bryan): o 1o jogador novo recebe 10011228
+    mx = _CONTAS_UID_INICIAL
     for _c in _CONTAS.values():
         if _c["uid"] > mx:
             mx = _c["uid"]
@@ -2019,6 +2044,12 @@ def application(environ, start_response):
             return [_b]
         start_response("404 Not Found", [("Content-Type", "application/json"), ("Content-Length", "33")])
         return [b'{"ok":false,"error":"unknown_route"}']
+    if "chat" in rota.lower():
+        # CHAT GLOBAL DESLIGADO: nao repassa pro servidor de referencia
+        _b = b'{"code":0,"msg":"","data":[],"result":0,"ret":0}'
+        start_response("200 OK", [("Content-Type", "application/json; charset=utf-8"),
+                                  ("Content-Length", str(len(_b)))])
+        return [_b]
     if PROXY_ON:
         _pr = _proxy_handle(rota, environ, _reqbody)
         if _pr is not False:
