@@ -665,11 +665,29 @@ def _pb_ser(fs):
 
 V_BADGE = b"[b][c][FFD319]\xe2\x93\x8b"       # V dourado (circled V, FFD319)
 
-def _assinatura_verificada(b):
+# MONTROY: quem recebe o V dourado. VERIFIED_UIDS="123,456" no painel do Render.
+# Sem a variavel, mantem o comportamento antigo (todos recebem).
+_CACHE_VERIF = None
+
+def _verificados():
+    global _CACHE_VERIF
+    if _CACHE_VERIF is not None:
+        return _CACHE_VERIF
+    _CACHE_VERIF = set()
+    for x in (os.environ.get("VERIFIED_UIDS") or "").replace(";", ",").split(","):
+        x = x.strip()
+        if x.isdigit() and int(x) > 0:
+            _CACHE_VERIF.add(int(x))
+    return _CACHE_VERIF
+
+def _assinatura_verificada(b, uid=0):
     """LoginGetProfile: escreve o V badge na assinatura social (bloco do
     jogador, campo 2 = string vazia). Parse estrito -> edita -> reserializa."""
     fs = _pb_parse(b)
     if not fs: return b
+    _lista = _verificados()
+    if _lista and int(uid or 0) not in _lista:
+        return b
     for top in fs:
         if top[0] == 3 and top[1] == 2:
             bloco = _pb_parse(top[2])
@@ -723,7 +741,7 @@ def pacha(b, velho, novo):
             pos = i + 1
     return b
 
-def resposta(rota):
+def resposta(rota, uid=0):
     base = ("https://%s" % PUBLIC_HOST)
     r = rota.rstrip("/")
     if r == "/live" or r == "":
@@ -754,7 +772,7 @@ def resposta(rota):
     elif rota == "/GetLoginData":
         b = pacha(b, b"http://127.0.0.1:3002/", (base + "/").encode())
     if rota == "/LoginGetProfile":
-        b = _assinatura_verificada(b)   # V dourado na assinatura social
+        b = _assinatura_verificada(b, uid)   # V dourado so para a lista
     if rota in ("/ChooseShow", "/ChooseBanner", "/ChooseEmote", "/ChooseHeadPic",
                 "/GetPlayerPersonalShow", "/ChangeClothes"):
         b = _patch_look(b)          # look equipado nas respostas que carregam a lista
@@ -2237,7 +2255,7 @@ def application(environ, start_response):
             return [b]
     body, ctype = resposta_controle(rota, environ)
     if body is None:
-        body, ctype = resposta(rota)
+        body, ctype = resposta(rota, getattr(_UID_CTX, "uid", None) or (locals().get("req_uid") or 0))
         if rota == "/MajorLogin" and body is not None:
             # conta do aparelho: uid + token proprios (banco separado por jogador)
             _fp = _fp_majorlogin(_pb)
