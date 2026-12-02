@@ -1044,8 +1044,7 @@ def _build_equip_resp(uid, ids, slot):
     inner = b"\x08" + _wv(uid) + b"\x10\x01\x18" + _wv(slot) + b"\x22" + _wv(len(packed)) + packed + b"\x2a\x05\x08\x00\x10\x9e\x11\x30\x01"
     return b"\x0a" + _wv(len(inner)) + inner
 
-IPTAG_ICON_URL = ("https://base44.app/api/apps/6ad692e379c2a6e77cbe0722/files/mp/public/"
-                  "6ad692e379c2a6e77cbe0722/59e3e9118_iptag_verificado.png")
+IPTAG_ICON_URL = ("https://base44.app/api/apps/6a524569f09129fda4648829/files/mp/public/6a524569f09129fda4648829/1c9f489c157d1a702d9308e10ed4b6a3_selo_verificado_256.png")
 
 def _iptag_config():
     """Selos de verificado (IPTag): config servida local com o selo do montroy.
