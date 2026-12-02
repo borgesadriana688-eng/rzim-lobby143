@@ -663,7 +663,7 @@ def _pb_ser(fs):
             out += tb + v
     return out
 
-V_BADGE = b"[b][c][FFD319]\xe2\x9c\x94[c][FFFFFF]M"   # MONTROY verificado: check dourado + M
+V_BADGE = b"[b][c][FFD319]\xe2\x93\x8b"       # V dourado (circled V, FFD319)
 
 # MONTROY: quem recebe o V dourado. VERIFIED_UIDS="123,456" no painel do Render.
 # Sem a variavel, mantem o comportamento antigo (todos recebem).
