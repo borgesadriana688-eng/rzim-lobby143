@@ -2337,7 +2337,11 @@ def application(environ, start_response):
             return [b]
     body, ctype = resposta_controle(rota, environ)
     if body is None:
-        body, ctype = resposta(rota, getattr(_UID_CTX, "uid", None) or (locals().get("req_uid") or 0))
+        _uid_resp = (getattr(_UID_CTX, "uid", None) or (locals().get("req_uid") or 0)
+                     or _TOK_UID.get(_tok) or 0)
+        if rota == "/LoginGetProfile":
+            print("[VERIF] LoginGetProfile uid_resolvido=%s lista=%s" % (_uid_resp, sorted(_verificados())), flush=True)
+        body, ctype = resposta(rota, _uid_resp)
         if rota == "/MajorLogin" and body is not None:
             # conta do aparelho: uid + token proprios (banco separado por jogador)
             _fp = _fp_majorlogin(_pb)
