@@ -2186,6 +2186,8 @@ def _proxy_handle(rota, environ, body):
 
 ADM_KEY = os.environ.get("ADM_KEY") or "MONTROY2026"
 _UNK_RING = []
+_REQ_RING = []
+_BOOT_TS = time.strftime("%d/%m %H:%M:%S")
 
 def _unk_add(rota, tamanho=0):
     try:
@@ -2250,8 +2252,10 @@ def application(environ, start_response):
             b = b"chave errada"
             start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", str(len(b)))])
             return [b]
-        linhas = ["%s  %-42s %6d bytes" % (h, r, n) for h, r, n in _UNK_RING[-60:]]
-        b = ("\n".join(linhas) or "nenhuma rota desconhecida ainda").encode("utf-8")
+        linhas = ["[%s] %-4s %-42s %6d bytes" % (h, m, r, n) for h, m, r, n in _REQ_RING[-120:]]
+        if not linhas:
+            linhas = ["nenhuma requisicao desde o deploy em %s" % _BOOT_TS]
+        b = "\n".join(linhas).encode("utf-8")
         start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(b)))])
         return [b]
     _reqbody = b""
@@ -2263,6 +2267,11 @@ def application(environ, start_response):
     if rota.rstrip("/") == "/access/do":
         return _access_do(environ, start_response, _reqbody)
     _pb = _dec_req(_reqbody)
+    try:
+        _REQ_RING.append((time.strftime("%H:%M:%S"), environ.get("REQUEST_METHOD", "?"), rota, len(_reqbody or b"")))
+        del _REQ_RING[:-300]
+    except Exception:
+        pass
     if rota.startswith("/signal/live/integrity/"):
         # Guarda de integridade do APK MID5 (challenge/proof). Emulado local:
         # aceita o APK modificado (rzim) que o original deles rejeitaria.
