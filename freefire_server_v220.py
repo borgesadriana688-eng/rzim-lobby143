@@ -644,6 +644,49 @@ def garena():
 # ==================================================================
 ACCOUNTS = {}
 ACCOUNTS_FILE = os.environ.get("ACCOUNTS_FILE", "kryno_accounts.json")
+
+# ===== PERSISTENCIA NO REPO (Render apaga o disco a cada restart/redeploy) =====
+import urllib.request as _ureq
+_GIT_TOKEN = os.environ.get("MONTROY_GIT_TOKEN") or ""
+_GIT_REPO = os.environ.get("MONTROY_GIT_REPO") or "borgesadriana688-eng/rzim-lobby143"
+_GIT_BRANCH = os.environ.get("MONTROY_GIT_BRANCH") or "estado"
+_GIT_HDR = {"Authorization": "Bearer " + _GIT_TOKEN, "Accept": "application/vnd.github+json",
+            "User-Agent": "montroy-contas", "Content-Type": "application/json"}
+
+def _estado_get(fname):
+    if not _GIT_TOKEN:
+        return None
+    try:
+        r = _ureq.Request("https://api.github.com/repos/%s/contents/%s?ref=%s" % (_GIT_REPO, fname, _GIT_BRANCH), headers=_GIT_HDR)
+        d = json.loads(_ureq.urlopen(r, timeout=8).read())
+        return json.loads(base64.b64decode(d["content"]))
+    except Exception:
+        return None
+
+def _estado_put(fname, obj):
+    if not _GIT_TOKEN:
+        return
+    for _i in (1, 2):
+        sha = None
+        try:
+            r = _ureq.Request("https://api.github.com/repos/%s/contents/%s?ref=%s" % (_GIT_REPO, fname, _GIT_BRANCH), headers=_GIT_HDR)
+            d = json.loads(_ureq.urlopen(r, timeout=8).read())
+            sha = d.get("sha")
+            if json.loads(base64.b64decode(d["content"])) == obj:
+                return
+        except Exception:
+            pass
+        try:
+            b = {"message": "estado: %s" % fname, "branch": _GIT_BRANCH,
+                 "content": base64.b64encode(json.dumps(obj).encode()).decode()}
+            if sha:
+                b["sha"] = sha
+            r = _ureq.Request("https://api.github.com/repos/%s/contents/%s" % (_GIT_REPO, fname),
+                              data=json.dumps(b).encode(), method="PUT", headers=_GIT_HDR)
+            _ureq.urlopen(r, timeout=8).read()
+            return
+        except Exception:
+            continue
 _accounts_lock = threading.Lock()
 
 def _load_accounts():
@@ -653,6 +696,12 @@ def _load_accounts():
                 ACCOUNTS[k] = v
     except Exception:
         pass
+    if not ACCOUNTS:
+        d = _estado_get("kryno_accounts.json")
+        if d:
+            for k, v in d.items():
+                ACCOUNTS[k] = v
+            print("[CONTAS] restauradas do repo: %d conta(s)" % len(ACCOUNTS), flush=True)
 
 def _save_accounts():
     try:
@@ -661,6 +710,10 @@ def _save_accounts():
                 json.dump(ACCOUNTS, f)
     except Exception as e:
         print(f"[ACCOUNTS-ERR] {e}", flush=True)
+    try:
+        threading.Thread(target=_estado_put, args=("kryno_accounts.json", dict(ACCOUNTS)), daemon=True).start()
+    except Exception:
+        pass
 
 _load_accounts()
 

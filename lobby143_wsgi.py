@@ -1077,8 +1077,8 @@ def _broadcast_montroy():
             x = n & 0x7f; n >>= 7
             out += bytes([x | (0x80 if n else 0)])
             if not n: return out
-    MARQUEE = "Bem vindo ao montroy Server, desenvolvido por Brayan".encode()
-    SISMSG = "Servidor montroy \xe2\x80\x94 desenvolvido por Brayan".encode()
+    MARQUEE = b""
+    SISMSG = b""
     agora = int(time.time() * 1000)
 
     def _campos(b):
