@@ -88,6 +88,19 @@ def token_valido(tok):
     except Exception:
         return None
 
+def usuario_de(uid):
+    """Nome da conta (usuario) a partir do uid — para o nick no jogo."""
+    try:
+        with _lock:
+            c = _db()
+            try:
+                r = c.execute("SELECT usuario FROM conta WHERE uid=?", (int(uid) - 10000000,)).fetchone()
+            finally:
+                c.close()
+        return r[0] if r else None
+    except Exception:
+        return None
+
 def _data(uid):
     tok = _token(uid)
     ex = 60 * 86400

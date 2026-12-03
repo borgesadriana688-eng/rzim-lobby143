@@ -2477,6 +2477,14 @@ def application(environ, start_response):
                     _uid_login = None
             if _uid_login:
                 # conta de LOGIN: uid do jogo = uid da conta criada na tela
+                try:
+                    import conta_pv as _cpv2
+                    _nome_conta = _cpv2.usuario_de(_uid_login)
+                    if _nome_conta:
+                        _NICKS[str(_uid_login)] = _nome_conta[:10]
+                        print("[LOGIN] nick uid=%s = %s" % (_uid_login, _nome_conta), flush=True)
+                except Exception as _e:
+                    print("[LOGIN] nick erro: %s" % _e, flush=True)
                 _chave = "login:%d" % _uid_login
                 _ja = _chave in _CONTAS
                 _c = _conta_uid(_chave, _uid_login)
