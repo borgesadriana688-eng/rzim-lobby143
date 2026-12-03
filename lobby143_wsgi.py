@@ -998,6 +998,7 @@ def resposta_controle(rota, environ):
 
 
 # ===== CONTAS DE LOGIN: cada jogador escolhe nome, senha e nick =====
+import threading as _th
 _LOGIN = {}          # usuario -> {pwhash, uid, nick}
 _LOGIN_FILE = "login_contas.json"
 _LOGIN_LOCK = _th.Lock()
