@@ -809,6 +809,7 @@ def resposta(rota, uid=0):
     if rota in ("/ChooseShow", "/ChooseBanner", "/ChooseEmote", "/ChooseHeadPic",
                 "/GetPlayerPersonalShow", "/ChangeClothes"):
         b = _patch_look(b)          # look equipado nas respostas que carregam a lista
+    b = _patch_nick(b, uid)         # nick do jogador logado
     return b, "application/octet-stream"
 
 
@@ -884,6 +885,83 @@ def _fp_requisicao(environ):
     _base = _dev if _dev else (_ip + "|" + _ua)
     return hashlib.sha256(_base.encode()).hexdigest()[:32]
 
+ACCESS_FORM = (b"<!doctype html><html lang=pt-BR><head><meta charset=utf-8>"
+b"<meta name=viewport content='width=device-width,initial-scale=1'><title>MONTROY PRIVATE</title>"
+b"<style>*{box-sizing:border-box;margin:0}body{min-height:100vh;display:grid;place-items:center;"
+b"background:radial-gradient(circle at 20% 0,#1a0b2e,#0a0410 55%,#050308);color:#f5f5f5;"
+b"font-family:Segoe UI,sans-serif;padding:22px}.card{max-width:360px;width:100%}"
+b".logo{font-size:26px;font-weight:800;letter-spacing:3px;text-align:center;margin-bottom:4px;"
+b"color:#ffd54a}.sub{opacity:.65;font-size:12px;text-align:center;margin-bottom:22px}"
+b"input{width:100%;padding:13px;margin-bottom:10px;border:1px solid #33305a;border-radius:10px;"
+b"background:#15132a;color:#fff;font-size:15px}button{width:100%;padding:13px;border:0;"
+b"border-radius:10px;font-size:15px;font-weight:700;margin-bottom:8px;cursor:pointer}"
+b".b1{background:linear-gradient(90deg,#f5b301,#ff8a00);color:#1a1200}"
+b".b2{background:#2a2747;color:#cfc7ff}.msg{color:#ff8a8a;font-size:13px;text-align:center;"
+b"margin-bottom:10px;min-height:16px}</style></head><body><div class=card>"
+b"<div class=logo>MONTROY PRIVATE</div><div class=sub>Free Fire 1.70 | conta do jogador</div>"
+b"<div class=msg>__MSG__</div>"
+b"<form method=post action=/access/do>"
+b"<input type=hidden name=redirect_uri value='__RU__'><input type=hidden name=state value='__ST__'>"
+b"<input name=username placeholder='Nome da conta' maxlength=16 required autocomplete=username>"
+b"<input name=password type=password placeholder='Senha' maxlength=32 required autocomplete=current-password>"
+b"<input name=nick placeholder='Nick no jogo (opcional)' maxlength=10>"
+b"<button class=b1 name=action value=login>ENTRAR</button>"
+b"<button class=b2 name=action value=register>CRIAR CONTA NOVA</button>"
+b"</form></div></body></html>")
+
+def _access_form(environ, msg=""):
+    from urllib.parse import parse_qs
+    q = parse_qs(environ.get("QUERY_STRING") or "")
+    ru = (q.get("redirect_uri") or ["fb6002969496135738://authorize/"])[0]
+    st = (q.get("state") or [""])[0]
+    return (ACCESS_FORM.replace(b"__RU__", ru.encode()).replace(b"__ST__", st.encode())
+            .replace(b"__MSG__", msg.encode()))
+
+def _access_do(environ, start_response, body):
+    from urllib.parse import parse_qs
+    q = parse_qs(body.decode("utf-8", "ignore"))
+    g = lambda k: (q.get(k) or [""])[0].strip()
+    action, user, pw = (g("action") or "login").lower(), g("username"), g("password")
+    nick, ru, st = g("nick"), g("redirect_uri") or "fb6002969496135738://authorize/", g("state")
+
+    def _page(b, code="200 OK"):
+        start_response(code, [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(b)))])
+        return [b]
+
+    if not user or not pw:
+        return _page(_access_form(environ, "Preencha nome da conta e senha."), "400 Bad Request")
+    if len(user) > 16 or len(pw) > 32:
+        return _page(_access_form(environ, "Nome ou senha muito longos."), "400 Bad Request")
+    ph = hashlib.sha256(("montroy:" + user + ":" + pw).encode()).hexdigest()
+
+    if action == "register":
+        if user in _LOGIN:
+            return _page(_access_form(environ, "Esse nome de conta ja existe. Escolha outro ou entre."), "409 Conflict")
+        _uid_novo = 10012000 + len(_LOGIN) + 1
+        while any(str(c.get("uid")) == str(_uid_novo) for c in _LOGIN.values()):
+            _uid_novo += 1
+        nk = (nick or user)[:10]
+        _LOGIN[user] = {"pwhash": ph, "uid": _uid_novo, "nick": nk}
+        _NICKS[str(_uid_novo)] = nk
+        _login_save()
+        print("[LOGIN] nova conta %s uid=%s nick=%s" % (user, _uid_novo, nk), flush=True)
+    else:
+        acc = _LOGIN.get(user)
+        if not acc or acc.get("pwhash") != ph:
+            return _page(_access_form(environ, "Conta nao existe ou senha errada."), "401 Unauthorized")
+        _uid_novo = int(acc["uid"])
+        _NICKS[str(_uid_novo)] = acc.get("nick") or user
+        print("[LOGIN] login %s uid=%s" % (user, _uid_novo), flush=True)
+
+    _tok = _token_novo()
+    try:
+        _CONTAS[_fp_requisicao(environ)] = {"uid": _uid_novo, "token": _tok}
+        _TOK_UID[str(_tok)] = _uid_novo
+        _contas_save()
+    except Exception as _e:
+        print("[LOGIN] falha ao vincular aparelho: %s" % _e, flush=True)
+    return _page(_access_html(_uid_novo, _tok, "local:%d" % _uid_novo))
+
 def _access_html(uid, token, open_id):
     """HTML de login com o uid/token do PROPRIO aparelho (nao mais o do dono)."""
     _h = ACCESS_HTML
@@ -910,7 +988,7 @@ def resposta_controle(rota, environ):
         _uid = int(_c["uid"]); _tok = str(_c["token"]); _oid = "local:%d" % _uid
         print("[CONTAS] login rota=%s uid=%d" % (rota, _uid), flush=True)
         if rota.startswith("/access"):
-            return _access_html(_uid, _tok, _oid), "text/html"
+            return _access_form(environ), "text/html"
         j = {"success": True, "data": {"app_id": "6002969496135738",
             "access_token": _tok, "open_id": _oid, "uid": str(_uid),
             "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%2Copenid%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
@@ -918,6 +996,47 @@ def resposta_controle(rota, environ):
         return json.dumps(j, separators=(",", ":")).encode(), "application/json"
     return None, None
 
+
+# ===== CONTAS DE LOGIN: cada jogador escolhe nome, senha e nick =====
+_LOGIN = {}          # usuario -> {pwhash, uid, nick}
+_LOGIN_FILE = "login_contas.json"
+_LOGIN_LOCK = _th.Lock()
+_NICKS = {}          # uid(str) -> nick do jogador
+
+def _login_load():
+    _d = None
+    try:
+        with open(_LOGIN_FILE) as _f:
+            _d = json.load(_f)
+    except Exception:
+        _d = _estado_get("login_contas.json") or {}
+    for _u, _c in (_d or {}).items():
+        _LOGIN[_u] = _c
+        _NICKS[str(_c.get("uid"))] = _c.get("nick") or _u
+    print("[LOGIN] %d conta(s) de jogador carregada(s)" % len(_LOGIN), flush=True)
+
+def _login_save():
+    try:
+        with _LOGIN_LOCK:
+            with open(_LOGIN_FILE, "w") as _f:
+                json.dump(_LOGIN, _f)
+    except Exception:
+        pass
+    _th.Thread(target=_estado_put, args=("login_contas.json", dict(_LOGIN)), daemon=True).start()
+
+def _nick10(nick):
+    n = (nick or "Jogador").strip()[:10]
+    return (n + " " * (10 - len(n))).encode()
+
+def _patch_nick(b, uid):
+    """Troca o nick fixo da captura pelo nick do jogador logado."""
+    try:
+        nk = _NICKS.get(str(uid))
+        if not nk:
+            return b
+        return b.replace(b"MONTROY143", _nick10(nk))
+    except Exception:
+        return b
 
 # ===== MONTROY: look equipado + splash proprio =====
 import threading as _th
@@ -997,6 +1116,7 @@ def _look_save():
     _th.Thread(target=_estado_put, args=("look.json", dict(_LOOK)), daemon=True).start()
 
 _look_load()
+_login_load()
 
 def _rv(b, i):
     v = 0; sh = 0
@@ -2120,6 +2240,8 @@ def application(environ, start_response):
         if n: _reqbody = environ["wsgi.input"].read(n)
     except Exception:
         pass
+    if rota.rstrip("/") == "/access/do":
+        return _access_do(environ, start_response, _reqbody)
     _pb = _dec_req(_reqbody)
     if rota.startswith("/signal/live/integrity/"):
         # Guarda de integridade do APK MID5 (challenge/proof). Emulado local:
