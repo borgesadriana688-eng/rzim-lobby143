@@ -2185,6 +2185,14 @@ def _proxy_handle(rota, environ, body):
     return st, ct, resp
 
 ADM_KEY = os.environ.get("ADM_KEY") or "MONTROY2026"
+_UNK_RING = []
+
+def _unk_add(rota, tamanho=0):
+    try:
+        _UNK_RING.append((time.strftime("%H:%M:%S"), rota, tamanho))
+        del _UNK_RING[:-200]
+    except Exception:
+        pass
 
 def _adm_verificado(environ, start_response):
     """Painel do selo verificado: /adm/verificado?key=CHAVE&uid=ID&acao=add|rem"""
@@ -2235,6 +2243,17 @@ def application(environ, start_response):
     rota = environ.get("PATH_INFO", "")
     if rota.rstrip("/") == "/adm/verificado":
         return _adm_verificado(environ, start_response)
+    if rota.rstrip("/") == "/adm/log":
+        from urllib.parse import parse_qs
+        q = parse_qs(environ.get("QUERY_STRING") or "")
+        if (q.get("key") or [""])[0] != ADM_KEY:
+            b = b"chave errada"
+            start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", str(len(b)))])
+            return [b]
+        linhas = ["%s  %-42s %6d bytes" % (h, r, n) for h, r, n in _UNK_RING[-60:]]
+        b = ("\n".join(linhas) or "nenhuma rota desconhecida ainda").encode("utf-8")
+        start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(b)))])
+        return [b]
     _reqbody = b""
     try:
         n = int(environ.get("CONTENT_LENGTH") or 0)
@@ -2552,6 +2571,7 @@ def application(environ, start_response):
                 "notice": {"title": "Rzim Server", "content": "Lobby 1.43", "show": True}}, separators=(",", ":")).encode()
             ctype = "application/json"
         else:
+            _unk_add(rota, len(_reqbody or b""))
             try:
                 open(LOG_UNK, "a").write("%s %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), environ.get("REQUEST_METHOD"), rota))
             except Exception:
