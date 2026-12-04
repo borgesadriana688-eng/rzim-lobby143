@@ -2243,6 +2243,14 @@ __AVISO__
 
 def application(environ, start_response):
     rota = environ.get("PATH_INFO", "")
+    # FIX: o cliente chama <main_url>/signal/main/<Rota> (ex.: /signal/main/GetLoginData).
+    # Nosso servidor serve as rotas na raiz -> remove o prefixo.
+    if rota.startswith("/signal/main"):
+        _resto = rota[len("/signal/main"):]
+        rota = _resto if _resto.startswith("/") else "/" + _resto
+        if rota == "/":
+            rota = "/live/ver.php"
+        environ["PATH_INFO"] = rota
     if rota.rstrip("/") == "/adm/verificado":
         return _adm_verificado(environ, start_response)
     if rota.rstrip("/") == "/adm/log":
