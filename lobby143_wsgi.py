@@ -2537,6 +2537,53 @@ def application(environ, start_response):
                 _TOK_UID[_c["token"]] = _c["uid"]
                 _TOK_UID[_c["token"][-40:]] = _c["uid"]
                 print("[CONTAS] MajorLogin fp=%s... -> uid=%d" % (_fp[:24], _c["uid"]), flush=True)
+        # ===== FIX IDENTIDADE: troca de token nao pode devolver brayanzim =====
+        if rota.rstrip("/") == "/oauth/token/facebook/exchange" and body is not None:
+            _uid_ex = None
+            try:
+                import urllib.parse as _up3
+                _txt = _reqbody.decode("utf-8", "ignore")
+                _fd = dict(_up3.parse_qsl(_txt))
+                if not _fd and _txt.strip().startswith("{"):
+                    _fd = json.loads(_txt)
+                _tk = str(_fd.get("facebook_access_token") or _fd.get("access_token") or "")
+                if _tk:
+                    import conta_pv as _cpv3
+                    _uid_ex = _cpv3.token_valido(_tk)
+            except Exception:
+                _uid_ex = None
+            if _uid_ex is None:
+                try:
+                    _c = _conta(_fp_requisicao(environ))
+                    _uid_ex = int(_c["uid"])
+                except Exception:
+                    _uid_ex = None
+            if _uid_ex:
+                try:
+                    import conta_pv as _cpv5
+                    _j = json.loads(body.decode("utf-8"))
+                    _j["open_id"] = "local:%d" % _uid_ex
+                    _nt = _cpv5._token(_uid_ex)
+                    _j["access_token"] = _nt
+                    if "refresh_token" in _j:
+                        _j["refresh_token"] = _nt
+                    for _k in ("uid", "user_id"):
+                        if _k in _j:
+                            _j[_k] = str(_uid_ex)
+                    body = json.dumps(_j, separators=(",", ":")).encode()
+                    _TOK_UID[str(_nt)] = _uid_ex
+                    _TOK_UID[str(_nt)[-40:]] = _uid_ex
+                    try:
+                        import conta_pv as _cpv6
+                        _nm = _cpv6.usuario_de(_uid_ex)
+                        if _nm:
+                            _NICKS[str(_uid_ex)] = _nm[:10]
+                    except Exception:
+                        pass
+                    print("[LOGIN] exchange -> uid=%s" % _uid_ex, flush=True)
+                except Exception as _e:
+                    print("[LOGIN] exchange erro: %s" % _e, flush=True)
+
         if rota in ("/ChooseEmote", "/ChooseShow", "/ChooseBanner", "/ChooseHeadPic") and body is not None:
             _u = getattr(_UID_CTX, "uid", None)
             if _u:
