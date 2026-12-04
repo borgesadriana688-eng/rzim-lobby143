@@ -800,6 +800,16 @@ def resposta(rota, uid=0):
         b = pacha(b, b"179.198.108.48:12100", GAME_PUBLIC_ADDR.encode())
         b = pacha(b, b"179.198.108.48:12101", ("%s:12101" % GAME_PUBLIC_HOST).encode())
         b = pacha(b, b"179.198.108.48", GAME_PUBLIC_HOST.encode())
+    # FIX: as capturas trazem servidores de TERCEIROS — troca pelo NOSSO host
+    # (agora que aceitamos o prefixo /signal/main, o cliente usa o nosso servidor)
+    for _velho, _novo in (
+        (b"https://brnetwork.ggblueshark.com/", ("https://%s/" % PUBLIC_HOST).encode()),
+        (b"https://rzim.onrender.com/signal/main", ("https://%s/signal/main" % PUBLIC_HOST).encode()),
+        (b"https://rzim.onrender.com/", ("https://%s/" % PUBLIC_HOST).encode()),
+    ):
+        b = pacha(b, _velho, _novo)
+        if _velho in b:
+            b = b.replace(_velho, _novo)
     if rota == "/MajorLogin":
         b = pacha(b, b"http://127.0.0.1:000018002", base.encode())
     elif rota == "/GetLoginData":
