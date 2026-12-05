@@ -2284,6 +2284,14 @@ def application(environ, start_response):
         pass
     if rota.rstrip("/") == "/access/do":
         return _access_do(environ, start_response, _reqbody)
+    # LOG DE TODAS AS REQUISICOES (diagnostico do boot do cliente)
+    try:
+        with open("requests.log", "a") as _lf:
+            _lf.write("%s %s %s ua=%s body=%d\n" % (
+                time.strftime("%H:%M:%S"), environ.get("REQUEST_METHOD"), rota,
+                (environ.get("HTTP_USER_AGENT") or "-")[:36], len(_reqbody)))
+    except Exception:
+        pass
     _pb = _dec_req(_reqbody)
     try:
         _REQ_RING.append((time.strftime("%H:%M:%S"), environ.get("REQUEST_METHOD", "?"), rota, len(_reqbody or b"")))
