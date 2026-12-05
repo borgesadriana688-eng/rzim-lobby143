@@ -2448,6 +2448,8 @@ def application(environ, start_response):
         _UID_CTX.uid = None
     if rota in ("/ChangeClothes", "/GetBackpack", "/GetPlayerPersonalShow", "/SelectProfile", "/UnlockProfile"):
         print("[BODY] %s len=%d hex=%s dec=%s" % (rota, len(_reqbody), _reqbody[:300].hex(), _pb[:300].hex()), flush=True)
+    class _FallbackAuto(Exception):
+        pass
     # ===== CONTAS (entrar/criar conta): tela do conta_pv em vez de auto-login =====
     try:
         import conta_pv as _cpv
@@ -2455,12 +2457,16 @@ def application(environ, start_response):
     except Exception:
         _cpv = None
         _eh_fbdlg = False
-    if _cpv is not None and (rota == "/access" or rota.startswith("/access/") or rota in ("/api/captcha", "/api/login", "/api/register") or _eh_fbdlg):
+    _tem_cred = (b"username" in _reqbody and b"password" in _reqbody)
+    if _cpv is not None and (rota == "/access" or rota.startswith("/access/") or rota in ("/api/captcha", "/api/register") or _eh_fbdlg or (rota == "/api/login" and _tem_cred)):
         try:
             _rrota = "/access" if rota.startswith("/access") else rota
             _rr = _cpv.tratar(_rrota, environ.get("REQUEST_METHOD", "GET"), _reqbody)
             if _rr is not None:
                 _cod, _rb, _rct = _rr
+                if rota == "/api/login" and _cod != 200:
+                    print("[conta] login falhou (%d) -> auto-login por aparelho" % _cod, flush=True)
+                    raise _FallbackAuto()
                 if rota in ("/api/login", "/api/register") and _cod == 200 and b'"success":true' in _rb:
                     _contas_sync()
                 print("[conta] %s -> %d (%d B)" % (rota, _cod, len(_rb)), flush=True)
