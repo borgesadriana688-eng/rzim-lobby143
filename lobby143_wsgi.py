@@ -2465,8 +2465,18 @@ def application(environ, start_response):
             if _rr is not None:
                 _cod, _rb, _rct = _rr
                 if rota == "/api/login" and _cod != 200:
-                    print("[conta] login falhou (%d) -> auto-login por aparelho" % _cod, flush=True)
-                    raise _FallbackAuto()
+                    # sem credenciais validas: auto-login do APARELHO (uid proprio)
+                    _ca = _conta(_fp_requisicao(environ))
+                    _ua = int(_ca["uid"]); _ta = str(_ca["token"]); _oa = "local:%d" % _ua
+                    _ja = {"success": True, "data": {"app_id": "6002969496135738",
+                        "access_token": _ta, "open_id": _oa, "uid": str(_ua),
+                        "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%%2Copenid%%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
+                                        % (_ta, _oa.replace(":", "%%3A"), _ua)}}
+                    _jb = json.dumps(_ja, separators=(",", ":")).encode()
+                    print("[conta] login sem credenciais -> auto-login uid=%d" % _ua, flush=True)
+                    start_response("200 OK", [("Content-Type", "application/json"),
+                                              ("Content-Length", str(len(_jb))), ("Cache-Control", "no-store")])
+                    return [_jb]
                 if rota in ("/api/login", "/api/register") and _cod == 200 and b'"success":true' in _rb:
                     _contas_sync()
                 print("[conta] %s -> %d (%d B)" % (rota, _cod, len(_rb)), flush=True)
