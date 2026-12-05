@@ -1001,7 +1001,7 @@ def resposta_controle(rota, environ):
             return _access_form(environ), "text/html"
         j = {"success": True, "data": {"app_id": "6002969496135738",
             "access_token": _tok, "open_id": _oid, "uid": str(_uid),
-            "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%2Copenid%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
+            "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%%2Copenid%%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
                             % (_tok, _oid.replace(":", "%3A"), _uid)}}
         return json.dumps(j, separators=(",", ":")).encode(), "application/json"
     return None, None
