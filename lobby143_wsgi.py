@@ -983,6 +983,13 @@ def _access_html(uid, token, open_id):
 def resposta_controle(rota, environ):
     if rota.startswith("/signal/live"):
         return _rota_signal(rota)
+    if rota.rstrip("/") in ("/_logs", "/_log"):
+        try:
+            with open("requests.log") as _f:
+                _txt = _f.read()[-20000:]
+        except Exception:
+            _txt = "(sem log ainda)"
+        return _txt.encode(), "text/plain; charset=utf-8"
     if rota == "/downloads/freefire/1.70.0/manifest.json":
         return _rota_manifest()
     if rota == "/downloads/freefire/1.70.0/manifest-v2.json":
