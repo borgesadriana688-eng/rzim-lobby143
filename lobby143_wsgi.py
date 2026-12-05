@@ -851,6 +851,8 @@ def _patch_ver_json(j, veraddr=False):
         j["remote_version"] = PROXY_REMOTE_VERSION
     return j
 
+_LOGIN_TPL = "{\"success\":true,\"data\":{\"redirect_url\":\"fb6002969496135738://authorize/#granted_scopes=user_friends%2Cemail%2Copenid%2Cpublic_profile%2Cbasic_info&denied_scopes=&signed_request=__SIGNED__&access_token=__TOK__&data_access_expiration_time=1797712159&expires_in=5184000&graph_domain=facebook&open_id=local%3A__UID__&uid=__UID__\",\"app_id\":\"6002969496135738\",\"access_token\":\"__TOK__\",\"signed_request\":\"__SIGNED__\",\"user_id\":\"local:__UID__\",\"open_id\":\"local:__UID__\",\"expires_in\":5183999}}"
+
 LOCALCONFIG = '{"verAddr":"https://%s/signal/live/"}' % PUBLIC_HOST
 
 def _rota_manifest():
@@ -1006,11 +1008,15 @@ def resposta_controle(rota, environ):
         print("[CONTAS] login rota=%s uid=%d" % (rota, _uid), flush=True)
         if rota.startswith("/access"):
             return _access_form(environ), "text/html"
-        j = {"success": True, "data": {"app_id": "6002969496135738",
-            "access_token": _tok, "open_id": _oid, "uid": str(_uid),
-            "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%%2Copenid%%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
-                            % (_tok, _oid.replace(":", "%3A"), _uid)}}
-        return json.dumps(j, separators=(",", ":")).encode(), "application/json"
+        import json as _jj, base64 as _b64, hashlib as _hh
+        _pay = _jj.dumps({"algorithm": "HMAC-SHA256", "issued_at": int(time.time()),
+                          "user_id": _oid, "code": _tok, "app_id": "6002969496135738",
+                          "page": {"id": None, "admin": False, "liked": False}},
+                         separators=(",", ":")).encode()
+        _sig = _hh.sha256(_pay + _tok.encode()).hexdigest()
+        _signed = _b64.urlsafe_b64encode(_pay).decode().rstrip("=") + "." + _sig
+        _txt = _LOGIN_TPL.replace("__UID__", str(_uid)).replace("__TOK__", _tok).replace("__SIGNED__", _signed)
+        return _txt.encode(), "application/json"
     return None, None
 
 
@@ -2486,7 +2492,7 @@ def application(environ, start_response):
                     _ja = {"success": True, "data": {"app_id": "6002969496135738",
                         "access_token": _ta, "open_id": _oa, "uid": str(_ua),
                         "redirect_url": "fb6002969496135738://authorize/#granted_scopes=email%%2Copenid%%2Cpublic_profile&denied_scopes=&access_token=%s&expires_in=5184000&open_id=%s&uid=%d"
-                                        % (_ta, _oa.replace(":", "%%3A"), _ua)}}
+                                        % (_ta, _oa.replace(":", "%3A"), _ua)}}
                     _jb = json.dumps(_ja, separators=(",", ":")).encode()
                     print("[conta] login sem credenciais -> auto-login uid=%d" % _ua, flush=True)
                     start_response("200 OK", [("Content-Type", "application/json"),
